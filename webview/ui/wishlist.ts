@@ -1,24 +1,39 @@
 import {
-    availablePresets,
+    webPresets,
     normalizeSettings,
     presetDescription,
     Settings,
-    FilterMode,
+    WebFilterMode,
 } from '../../shared/settings';
 import { wishlistOptions, wishlistActiveFilters, WISHLIST_FILTER_CHIP } from '../steam/wishlist';
+import {
+    categoryChips,
+    createCategoryOptions,
+    renderCategoryOptions,
+    renderFilterChips,
+} from './categoryOptions';
 
 /** Additive native-form controls; Steam retains its filters, tags and handlers. */
 export class WishlistUI {
     private sections = new Map<HTMLFormElement, HTMLElement>();
     private settings: Settings = normalizeSettings({});
     private observer: MutationObserver;
-    private chip?: HTMLButtonElement;
+    private chipHost?: HTMLElement;
+    private style: HTMLStyleElement;
     private serial = 0;
     private stopped = false;
     constructor(
         private readonly doc: Document,
         private readonly save: (patch: Partial<Settings>) => Promise<void>,
     ) {
+        this.style = doc.createElement('style');
+        this.style.textContent = `
+[data-aif-wishlist-options] .aif-category-options[hidden]{display:none}
+[data-aif-wishlist-options] .aif-category-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:2px 6px;margin-top:5px}
+[data-aif-wishlist-options] .aif-category-options label{display:flex;align-items:flex-start;gap:4px;line-height:1.35;cursor:pointer}
+[data-aif-wishlist-options] .aif-category-options input{margin:2px 0 0;accent-color:#1a9fff}
+`;
+        doc.head.append(this.style);
         this.observer = new MutationObserver((records) => {
             if (
                 records.every((record) =>
@@ -36,9 +51,12 @@ export class WishlistUI {
         this.settings = settings;
         this.mount();
     }
-    private choose(mode: FilterMode): void {
+    private choose(mode: WebFilterMode): void {
         if (mode === (this.settings.wishlistMode ?? 'off')) return;
-        void this.save({ wishlistMode: mode }).catch(() => {
+        this.commit({ wishlistMode: mode });
+    }
+    private commit(patch: Partial<Settings>): void {
+        void this.save(patch).catch(() => {
             if (this.stopped) return;
             this.mount();
             for (const section of this.sections.values())
@@ -79,7 +97,7 @@ export class WishlistUI {
                 slider.setAttribute('list', ticks.id);
                 const select = () => {
                     const index = Number(slider.value),
-                        preset = availablePresets(this.settings)[index];
+                        preset = webPresets(this.settings)[index];
                     if (preset) {
                         this.renderSelection(section!, index);
                         this.choose(preset.mode);
@@ -107,7 +125,12 @@ export class WishlistUI {
                     row.style.color = color;
                     current.style.color = color;
                 }
-                section.append(heading, row, current, error);
+                const categories = createCategoryOptions(
+                    this.doc,
+                    'checkbox',
+                    (wishlistCategories) => this.commit({ wishlistCategories }),
+                );
+                section.append(heading, row, current, categories, error);
                 for (const name of ['click', 'input', 'change'])
                     section.addEventListener(name, (event) => event.stopPropagation());
                 const platform = form.querySelector('input[name=platform]')?.closest('section');
@@ -115,7 +138,7 @@ export class WishlistUI {
                 else form.append(section);
                 this.sections.set(form, section);
             }
-            const presets = availablePresets(this.settings),
+            const presets = webPresets(this.settings),
                 signature = JSON.stringify(presets);
             const ticks = section.querySelector('datalist')!,
                 slider = section.querySelector<HTMLInputElement>('input[type=range]')!;
@@ -139,7 +162,7 @@ export class WishlistUI {
         }
     }
     private renderSelection(section: HTMLElement, index: number): void {
-        const preset = availablePresets(this.settings)[index];
+        const preset = webPresets(this.settings)[index];
         if (!preset) return;
         const slider = section.querySelector<HTMLInputElement>('input[type=range]')!;
         slider.setAttribute('aria-valuetext', preset.label);
@@ -148,39 +171,49 @@ export class WishlistUI {
         const description = presetDescription(preset.mode);
         slider.title = description;
         current.setAttribute('title', description);
+        renderCategoryOptions(section, preset.mode === 'only', this.settings.wishlistCategories);
         section.querySelector('.aif-wishlist-error')!.textContent = '';
     }
     private renderActiveFilter(): void {
-        const preset = availablePresets(this.settings).find(
+        const preset = webPresets(this.settings).find(
             (p) => p.mode === (this.settings.wishlistMode ?? 'off'),
         );
         const host = wishlistActiveFilters(this.doc);
-        if (!preset || preset.mode === 'off' || !host) {
-            this.chip?.remove();
-            this.chip = undefined;
-            return;
-        }
-        if (!this.chip) {
-            this.chip = this.doc.createElement('button');
-            this.chip.type = 'button';
-            this.chip.className = WISHLIST_FILTER_CHIP;
-            this.chip.setAttribute('data-aif-wishlist-active', '');
-            this.chip.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                this.choose('off');
-            });
-        }
-        const text = `Gen AI: ${preset.label}`;
-        if (this.chip.textContent !== text) this.chip.textContent = text;
-        this.chip.setAttribute('aria-label', `Remove ${text} filter`);
-        this.chip.title = 'Remove Generative AI filter';
-        if (this.chip.parentElement !== host) host.append(this.chip);
+        if (host !== this.chipHost) this.clearChips();
+        this.chipHost = host ?? undefined;
+        if (!host) return;
+        const values =
+            !preset || preset.mode === 'off'
+                ? []
+                : preset.mode === 'only'
+                  ? categoryChips(this.settings.wishlistCategories)
+                  : [{ key: 'preset', label: preset.label }];
+        renderFilterChips(
+            host,
+            'data-aif-wishlist-active',
+            WISHLIST_FILTER_CHIP,
+            values.map(({ key, label }) => ({ key, label: `Gen AI: ${label}` })),
+            (key) => {
+                if (key === 'preset') this.choose('off');
+                else
+                    this.commit({
+                        wishlistCategories: (this.settings.wishlistCategories ?? []).filter(
+                            (value) => value !== key,
+                        ),
+                    });
+            },
+        );
+    }
+    private clearChips(): void {
+        this.chipHost
+            ?.querySelectorAll(':scope > [data-aif-wishlist-active]')
+            .forEach((chip) => chip.remove());
     }
     stop(): void {
         this.stopped = true;
         this.observer.disconnect();
-        this.chip?.remove();
+        this.clearChips();
+        this.style.remove();
         for (const section of this.sections.values()) section.remove();
         this.sections.clear();
     }

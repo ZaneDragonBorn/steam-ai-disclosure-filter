@@ -2,6 +2,9 @@ import { definePlugin, IconsModule, DialogButton } from 'millennium';
 import { useState } from 'react';
 import { SettingsContent } from './settings';
 import { Information } from './information';
+import { startLibrary, library as libraryHooks } from './library';
+/** @ffi */
+export const library = libraryHooks;
 
 function PluginContent() {
     const [page, setPage] = useState('settings');
@@ -81,4 +84,5 @@ export default definePlugin(() => ({
     title: 'AI Disclosure Filter',
     icon: <IconsModule.Settings />,
     content: <PluginContent />,
+    onDismount: startLibrary(),
 }));

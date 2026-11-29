@@ -1,4 +1,4 @@
-import { classifyDisclosure, AICategory } from './classification';
+import { classifyDisclosure, normalizeAICategories, type AICategory } from './classification';
 export { classifyDisclosure as disclosureTier } from './classification';
 export function parseExceptionAppId(value: string): number | null {
     if (!/^\d+$/.test(value.trim())) return null;
@@ -6,6 +6,7 @@ export function parseExceptionAppId(value: string): number | null {
     return Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff ? id : null;
 }
 export type FilterMode = 'off' | 'light' | 'custom' | 'hide' | `custom:${string}`;
+export type WebFilterMode = FilterMode | 'only';
 export interface CustomFilter {
     id: string;
     name: string;
@@ -14,11 +15,17 @@ export interface CustomFilter {
     match: 'any' | 'all';
 }
 export interface Settings {
-    mode: FilterMode;
+    mode: WebFilterMode;
     discoveryMode?: FilterMode;
-    wishlistMode?: FilterMode;
+    wishlistMode?: WebFilterMode;
+    storeCategories?: AICategory[];
+    wishlistCategories?: AICategory[];
+    libraryMode?: FilterMode;
+    libraryPageDisplay?: 'tag' | 'banner' | 'details' | 'off';
+    libraryFlyoutTags?: boolean;
     preserveWishlist?: boolean;
     preserveOwned?: boolean;
+    autoFillSearch?: boolean;
     showAITags?: boolean;
     showStoreDisclosure?: boolean;
     debug: boolean;
@@ -27,7 +34,6 @@ export interface Settings {
     customFilters?: CustomFilter[];
     filterOrder?: FilterMode[];
 }
-const categoryKeys = ['light', 'audio', 'visual', 'interactive', 'heavy', 'unclassified'];
 function phrases(value: unknown): string[] {
     return Array.isArray(value)
         ? [
@@ -59,24 +65,17 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
                         ? item.name.trim().slice(0, 60) || 'Custom filter'
                         : 'Custom filter',
                 phrases: phrases(item.phrases),
-                categories: Array.isArray(item.categories)
-                    ? ([
-                          ...new Set(
-                              item.categories.filter(
-                                  (c: unknown) => typeof c === 'string' && categoryKeys.includes(c),
-                              ),
-                          ),
-                      ] as AICategory[])
-                    : [],
+                categories: normalizeAICategories(item.categories),
                 match: item.match === 'all' ? 'all' : 'any',
             });
         }
     const mode =
+        raw.mode === 'only' ||
         raw.mode === 'hide' ||
         raw.mode === 'custom' ||
         raw.mode === 'light' ||
         customFilters.some((f) => raw.mode === `custom:${f.id}`)
-            ? (raw.mode as FilterMode)
+            ? (raw.mode as WebFilterMode)
             : 'off';
     const discoveryMode =
         raw.discoveryMode === 'hide' ||
@@ -89,14 +88,32 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
         mode,
         discoveryMode,
         wishlistMode:
+            raw.wishlistMode === 'only' ||
             raw.wishlistMode === 'hide' ||
             raw.wishlistMode === 'custom' ||
             raw.wishlistMode === 'light' ||
             customFilters.some((f) => raw.wishlistMode === `custom:${f.id}`)
-                ? (raw.wishlistMode as FilterMode)
+                ? (raw.wishlistMode as WebFilterMode)
                 : 'off',
+        storeCategories: normalizeAICategories(raw.storeCategories),
+        wishlistCategories: normalizeAICategories(raw.wishlistCategories),
         preserveWishlist: raw.preserveWishlist !== false,
+        libraryMode:
+            raw.libraryMode === 'hide' ||
+            raw.libraryMode === 'light' ||
+            raw.libraryMode === 'custom' ||
+            customFilters.some((f) => raw.libraryMode === `custom:${f.id}`)
+                ? (raw.libraryMode as FilterMode)
+                : 'off',
+        libraryPageDisplay:
+            raw.libraryPageDisplay === 'tag' ||
+            raw.libraryPageDisplay === 'details' ||
+            raw.libraryPageDisplay === 'off'
+                ? raw.libraryPageDisplay
+                : 'banner',
+        libraryFlyoutTags: raw.libraryFlyoutTags !== false,
         preserveOwned: raw.preserveOwned === true,
+        autoFillSearch: raw.autoFillSearch !== false,
         showAITags: raw.showAITags !== false,
         showStoreDisclosure: raw.showStoreDisclosure !== false,
         debug: raw.debug === true,
@@ -135,25 +152,33 @@ export function shouldHide(
     appId: number,
     disclosed: boolean | null,
     notes = '',
+    classification?: ReturnType<typeof classifyDisclosure>,
 ): boolean {
     if (disclosed !== true || settings.allowedApps?.includes(appId)) return false;
     if (settings.mode === 'hide') return true;
-    if (settings.mode === 'light') return !isLightDisclosure(notes);
-    const lower = notes.toLocaleLowerCase();
-    if (settings.mode === 'custom')
-        return (settings.phrases ?? []).some((p) => lower.includes(p.toLocaleLowerCase()));
+    if (settings.mode === 'light')
+        return (classification ?? classifyDisclosure(notes)).key !== 'light';
+    const matchesPhrase = (phrases: string[]) => {
+        if (!phrases.length) return false;
+        const lower = notes.toLocaleLowerCase();
+        return phrases.some((phrase) => lower.includes(phrase.toLocaleLowerCase()));
+    };
+    if (settings.mode === 'custom') return matchesPhrase(settings.phrases ?? []);
     const filter = settings.customFilters?.find((f) => settings.mode === `custom:${f.id}`);
     if (!filter) return false;
-    const classification = classifyDisclosure(notes);
-    const terms = filter.phrases.some((p) => lower.includes(p.toLocaleLowerCase()));
-    const categories = filter.categories.some((c) => classification.categories.includes(c));
+    const terms = matchesPhrase(filter.phrases);
+    const categories =
+        filter.categories.length > 0 &&
+        filter.categories.some((c) =>
+            (classification ??= classifyDisclosure(notes)).categories.includes(c),
+        );
     return filter.match === 'all'
         ? (filter.phrases.length > 0 || filter.categories.length > 0) &&
               (!filter.phrases.length || terms) &&
               (!filter.categories.length || categories)
         : terms || categories;
 }
-export const PRESETS: { mode: FilterMode; label: string }[] = [
+const PRESETS: { mode: FilterMode; label: string }[] = [
     { mode: 'off', label: 'Show All' },
     { mode: 'light', label: 'Light Usage' },
     { mode: 'custom', label: 'Custom' },
@@ -169,6 +194,9 @@ export function availablePresets(settings: Settings) {
     ];
     const order = [...new Set(['off', ...(settings.filterOrder ?? []), ...all.map((p) => p.mode)])];
     return order.flatMap((mode) => all.filter((p) => p.mode === mode));
+}
+export function webPresets(settings: Settings): { mode: WebFilterMode; label: string }[] {
+    return [...availablePresets(settings), { mode: 'only', label: 'Show AI types' }];
 }
 /** Reordering never moves Show All and ignores stale/deleted IDs. */
 export function reorderPresets(
@@ -189,7 +217,7 @@ export function reorderPresets(
 }
 export const LIGHT_DESCRIPTION =
     'Allow limited AI assistance, such as translation, localization, concept work, and narrowly scoped development assistance. Block other disclosed AI uses.';
-export function presetDescription(mode: FilterMode): string {
+export function presetDescription(mode: WebFilterMode): string {
     return (
         (
             {
@@ -197,6 +225,7 @@ export function presetDescription(mode: FilterMode): string {
                 light: LIGHT_DESCRIPTION,
                 custom: 'Block games whose AI disclosure contains any of your saved phrases.',
                 hide: 'Block all games with a generative AI disclosure.',
+                only: 'Show games that match any selected AI type.',
             } as Record<string, string>
         )[mode] ?? 'Block titles that match this filters rules. Configure in plugin settings.'
     );

@@ -1,7 +1,6 @@
 /** Wishlist SSR markup inspected in expanded/compact views, Oct 2026.
  * Steam measures data-index rows with ResizeObserver; preserve indices/ranks. */
 export const WISHLIST_ENTRY = '.PE-3oq-yIvg-';
-export const WISHLIST_TITLE = '.P-zVPa2bdmQ-';
 export const WISHLIST_METADATA = '.uQ8Li0MwEhQ-';
 export const WISHLIST_FILTER_CHIP = 'cDJOlrqyRq8- n5jTCXrzS8A- Focusable';
 

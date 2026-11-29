@@ -26,6 +26,7 @@ export class DisclosureBadges {
         disclosed: boolean | null,
         notes: string,
         compact = false,
+        tier?: ReturnType<typeof disclosureTier>,
     ): void {
         if (disclosed !== true) {
             this.remove(card);
@@ -79,7 +80,7 @@ export class DisclosureBadges {
             marker.badge.remove();
             return false;
         });
-        const tier = disclosureTier(notes);
+        tier ??= disclosureTier(notes);
         const tooltip = `${tier.label}\n${tier.reason}\n\nSteam AI disclosure:\n${notes || 'Disclosure text unavailable.'}`;
         for (const host of hosts) {
             let marker = markers.find((m) => m.host === host);
@@ -104,7 +105,7 @@ export class DisclosureBadges {
             }
             if (badge.getAttribute('data-aif-badge') !== tier.key)
                 badge.setAttribute('data-aif-badge', tier.key);
-            badge.dataset.appid = String(appId);
+            if (badge.dataset.appid !== String(appId)) badge.dataset.appid = String(appId);
         }
         if (markers.length) this.markers.set(card, markers);
         else this.markers.delete(card);

@@ -2,8 +2,14 @@ const POLICY_KEYS = [
     'defaultMode',
     'discoveryMode',
     'wishlistMode',
+    'storeCategories',
+    'wishlistCategories',
+    'libraryMode',
+    'libraryPageDisplay',
+    'libraryFlyoutTags',
     'preserveWishlist',
     'preserveOwned',
+    'autoFillSearch',
     'showAITags',
     'showStoreDisclosure',
     'allowedApps',
@@ -17,11 +23,13 @@ const POLICY_KEYS = [
 export function reconcilePolicy(
     current: Record<string, unknown>,
     snapshot: Record<string, unknown>,
+    keys: readonly (typeof POLICY_KEYS)[number][] = POLICY_KEYS,
 ): Record<string, unknown> | null {
-    if (!POLICY_KEYS.some((key) => JSON.stringify(current[key]) !== JSON.stringify(snapshot[key])))
+    if (!keys.some((key) => JSON.stringify(current[key]) !== JSON.stringify(snapshot[key])))
         return null;
     const next = { ...current };
-    for (const key of POLICY_KEYS) next[key] = snapshot[key];
-    if (current.defaultMode !== snapshot.defaultMode) next.mode = snapshot.defaultMode ?? 'off';
+    for (const key of keys) next[key] = snapshot[key];
+    if (keys.includes('defaultMode') && current.defaultMode !== snapshot.defaultMode)
+        next.mode = snapshot.defaultMode ?? 'off';
     return next;
 }

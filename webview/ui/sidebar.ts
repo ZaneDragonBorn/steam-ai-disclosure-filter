@@ -1,7 +1,13 @@
-import { Settings, availablePresets, presetDescription, shouldHide } from '../../shared/settings';
+import { Settings, webPresets, presetDescription, shouldHide } from '../../shared/settings';
 import type { ReviewedApp } from '../../shared/history';
 import { rankApps } from '../../shared/history';
 import { filterHosts, categoryFilterGroup } from '../steam/surfaces';
+import {
+    categoryChips,
+    createCategoryOptions,
+    renderCategoryOptions,
+    renderFilterChips,
+} from './categoryOptions';
 
 const css = `
 [data-aif-panel]{box-sizing:border-box;margin:0 0 12px;padding:0;color:inherit;background:transparent;border:0;font:inherit;font-size:12px;line-height:1.5;min-width:0}
@@ -22,6 +28,22 @@ const css = `
 [data-aif-panel] input[type=range]{display:block;width:100%;height:4px;appearance:none;background:linear-gradient(to right,#67c1f5 0%,#67c1f5 var(--aif-fill,0%),#4c6b82 var(--aif-fill,0%),#4c6b82 100%);border:0;border-radius:2px;margin:18px 0 14px;cursor:pointer}
 [data-aif-panel] input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #000}
 [data-aif-panel] .aif-current{text-align:center;font-size:14px;font-weight:500;color:#c6d4df;margin:8px 0 10px}
+[data-aif-panel] .aif-category-options{margin:6px 0}
+[data-aif-panel] .aif-auto-fill{display:flex;align-items:center;gap:7px;margin:8px 0 2px;cursor:pointer}
+[data-aif-panel] .aif-auto-fill input{margin:0;accent-color:#67c1f5}
+[data-aif-panel][data-surface=search] .aif-category-options label{position:relative;display:flex;align-items:center;min-height:28px;padding:0 8px;line-height:28px;font-size:13px;cursor:pointer}
+[data-aif-panel][data-surface=search] .aif-category-options input{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+[data-aif-panel][data-surface=search] .aif-category-options .tab_filter_control_checkbox{flex:none;transform:none}
+[data-aif-panel][data-surface=search] .aif-category-options label:has(input:focus-visible){outline:2px solid #67c1f5;outline-offset:1px}
+[data-aif-panel][data-surface=search] .aif-category-options label:hover{color:#fff;background:rgba(255,255,255,.1)}
+[data-aif-panel][data-surface=search] .aif-category-options label:has(input:checked){color:#fff;background:linear-gradient(135deg,#67c1f5,#417a9b)}
+[data-aif-panel][data-surface=search] .aif-category-options input:checked + .tab_filter_control_checkbox{background-position:bottom center}
+[data-aif-panel][data-surface=category] button.aif-category-row{display:block;width:100%;min-height:24px;margin:0;padding:2px 8px;border:0;border-inline-start:4px solid transparent;border-radius:0;background:none;color:inherit;text-align:start;font-size:14px;line-height:20px}
+[data-aif-panel][data-surface=category] button.aif-category-row:hover{color:#fff;background:none}
+[data-aif-panel][data-surface=category] button.aif-category-row[aria-pressed=true]{border-inline-start-color:#ff8c00;color:#fff;font-weight:700}
+[data-aif-category-chips]{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+[data-aif-category-chips] .aif-category-chip{border:1px solid rgba(255,255,255,.14);border-radius:3px;background:rgba(255,255,255,.23);color:#fff;font:inherit;font-size:12px;padding:3px 6px;cursor:pointer}
+[data-aif-category-chips] .aif-category-chip::before{content:'×';margin-inline-end:4px}
 [data-aif-panel] p{margin:6px 0;font-size:12px;color:inherit}
 [data-aif-panel] textarea,[data-aif-panel] input[type=search]{display:block;width:100%;margin:8px 0;padding:6px;background:rgba(0,0,0,.25);color:inherit;border:1px solid rgba(255,255,255,.15);border-radius:2px;font:inherit}
 [data-aif-panel] textarea{min-height:65px;resize:vertical}
@@ -67,6 +89,7 @@ const css = `
 
 export class SidebarUI {
     private panels = new Map<HTMLElement, HTMLElement>();
+    private categoryChipRows = new Map<HTMLElement, HTMLElement>();
     private observer: MutationObserver;
     private style: HTMLStyleElement;
     private settings: Settings = { mode: 'off', debug: false };
@@ -94,7 +117,9 @@ export class SidebarUI {
         this.observer = new MutationObserver((records) => {
             if (
                 records.every((r) =>
-                    (r.target as Element).closest?.('[data-aif-panel],[data-aif-search-summary]'),
+                    (r.target as Element).closest?.(
+                        '[data-aif-panel],[data-aif-search-summary],[data-aif-category-chips]',
+                    ),
                 )
             )
                 return;
@@ -105,7 +130,27 @@ export class SidebarUI {
                 }, 100);
         });
         this.observer.observe(doc.documentElement, { childList: true, subtree: true });
+        doc.addEventListener('input', this.onNativeTagInput);
         this.mount();
+    }
+    private categoryTagInput(host: HTMLElement) {
+        return host.querySelector<HTMLInputElement>(
+            ':scope > input.DialogInput, :scope > :not([data-aif-panel]) input.DialogInput',
+        );
+    }
+    private onNativeTagInput = (event: Event) => {
+        for (const [host, panel] of this.panels) {
+            if (
+                panel.dataset.surface === 'category' &&
+                event.target === this.categoryTagInput(host)
+            )
+                this.filterCategoryRows(host, panel);
+        }
+    };
+    private filterCategoryRows(host: HTMLElement, panel: HTMLElement) {
+        const query = this.categoryTagInput(host)?.value.trim().toLowerCase() ?? '';
+        for (const row of panel.querySelectorAll<HTMLButtonElement>('.aif-category-row'))
+            row.hidden = !!query && !row.textContent?.toLowerCase().includes(query);
     }
     private node<K extends keyof HTMLElementTagNameMap>(
         tag: K,
@@ -144,6 +189,8 @@ export class SidebarUI {
             if (!hosts.includes(host) || !host.contains(panel)) {
                 panel.remove();
                 this.panels.delete(host);
+                this.categoryChipRows.get(host)?.remove();
+                this.categoryChipRows.delete(host);
             }
         for (const host of hosts)
             if (!this.panels.has(host)) {
@@ -215,13 +262,13 @@ export class SidebarUI {
                 const slider = this.node('input');
                 slider.type = 'range';
                 slider.min = '0';
-                slider.max = String(availablePresets(this.settings).length - 1);
+                slider.max = String(webPresets(this.settings).length - 1);
                 slider.step = '1';
                 slider.setAttribute('aria-label', 'Generative AI visibility');
                 const select = () => {
                     const index = Number(slider.value);
                     this.renderPreset(panel, index);
-                    const preset = availablePresets(this.settings)[index];
+                    const preset = webPresets(this.settings)[index];
                     if (preset && preset.mode !== this.settings.mode)
                         this.commit({ mode: preset.mode });
                 };
@@ -241,6 +288,13 @@ export class SidebarUI {
                 const description = this.node('p');
                 description.className = 'aif-description';
                 body.append(description);
+                body.append(
+                    createCategoryOptions(
+                        this.doc,
+                        searchPage ? 'search-checkbox' : 'row',
+                        (storeCategories) => this.commit({ storeCategories }),
+                    ),
+                );
                 const custom = this.node('div');
                 custom.className = 'aif-custom';
                 const label = this.node('label', 'Disclosure phrases to block');
@@ -263,6 +317,15 @@ export class SidebarUI {
                     ),
                 );
                 body.append(custom);
+                const autoFill = this.node('label', 'Auto-fill results');
+                autoFill.className = 'aif-auto-fill';
+                const toggle = this.node('input');
+                toggle.type = 'checkbox';
+                toggle.addEventListener('change', () =>
+                    this.commit({ autoFillSearch: toggle.checked }),
+                );
+                autoFill.prepend(toggle);
+                body.append(autoFill);
                 const review = this.node('details');
                 review.className = 'aif-disclosures';
                 const summary = this.node('summary', 'Review disclosures & exceptions');
@@ -322,6 +385,9 @@ export class SidebarUI {
                 this.renderSettings(panel);
                 this.renderReview(panel);
             }
+        for (const [host, panel] of this.panels)
+            if (panel.dataset.surface === 'category') this.filterCategoryRows(host, panel);
+        this.renderCategoryChips();
     }
     update(settings: Settings): void {
         this.settings = settings;
@@ -356,7 +422,7 @@ export class SidebarUI {
         if (this.searchSummary.textContent !== text) this.searchSummary.textContent = text;
     }
     private renderPreset(panel: HTMLElement, index: number): void {
-        const presets = availablePresets(this.settings);
+        const presets = webPresets(this.settings);
         const preset = presets[index];
         if (!preset) return;
         panel
@@ -368,13 +434,20 @@ export class SidebarUI {
             preset.mode === 'custom'
                 ? "Block games whose AI disclosure contains any of the below phrases. Create custom filters in the plugin's settings menu!"
                 : presetDescription(preset.mode);
-        const description = panel.querySelector('.aif-description')!;
+        const description = panel.querySelector<HTMLElement>('.aif-description')!;
+        description.hidden = preset.mode === 'only' && panel.dataset.surface === 'category';
         if (description.textContent !== descriptionText) description.textContent = descriptionText;
         panel.querySelector<HTMLElement>('.aif-custom')!.hidden = preset.mode !== 'custom';
+        renderCategoryOptions(panel, preset.mode === 'only', this.settings.storeCategories);
     }
     private renderSettings(panel: HTMLElement): void {
-        const presets = availablePresets(this.settings);
-        const index = presets.findIndex((p) => p.mode === this.settings.mode);
+        panel.querySelector<HTMLInputElement>('.aif-auto-fill input')!.checked =
+            this.settings.autoFillSearch !== false;
+        const presets = webPresets(this.settings);
+        const index = Math.max(
+            0,
+            presets.findIndex((p) => p.mode === this.settings.mode),
+        );
         const slider = panel.querySelector<HTMLInputElement>('input[type=range]')!;
         slider.max = String(presets.length - 1);
         slider.value = String(index);
@@ -408,13 +481,47 @@ export class SidebarUI {
         if (this.doc.activeElement !== phrases)
             phrases.value = (this.settings.phrases ?? []).join('\n');
     }
-    review(
-        apps: ReviewedApp[],
-        hidden: number,
-        _checked: number,
-        checking = false,
-        unresolved = 0,
-    ): void {
+    private renderCategoryChips(): void {
+        const selected = this.settings.mode === 'only' ? (this.settings.storeCategories ?? []) : [];
+        for (const [host, panel] of this.panels) {
+            if (panel.dataset.surface !== 'category') continue;
+            let row = this.categoryChipRows.get(host);
+            if (!selected.length) {
+                row?.remove();
+                this.categoryChipRows.delete(host);
+                continue;
+            }
+            const nativeGroup = categoryFilterGroup(host)?.group.parentElement;
+            let tagSearch: HTMLElement | null | undefined = this.categoryTagInput(host);
+            while (tagSearch?.parentElement && tagSearch.parentElement !== host)
+                tagSearch = tagSearch.parentElement;
+            // Match the native sidebar order: active filters, match count, tag search, groups.
+            const count = tagSearch?.previousElementSibling;
+            const anchor = count === row ? tagSearch : (count ?? tagSearch ?? nativeGroup);
+            if (!row) {
+                row = this.node('div');
+                row.setAttribute('data-aif-category-chips', '');
+                this.categoryChipRows.set(host, row);
+            }
+            if (!host.contains(row)) {
+                if (anchor?.parentElement === host) anchor.before(row);
+                else host.prepend(row);
+            }
+            renderFilterChips(
+                row,
+                'data-aif-category-chip',
+                'aif-category-chip',
+                categoryChips(selected),
+                (key) =>
+                    this.commit({
+                        storeCategories: (this.settings.storeCategories ?? []).filter(
+                            (value) => value !== key,
+                        ),
+                    }),
+            );
+        }
+    }
+    review(apps: ReviewedApp[], hidden: number, checking = false, unresolved = 0): void {
         const signature = JSON.stringify([apps, hidden, checking, unresolved]);
         if (signature === this.reviewSignature) return;
         this.reviewSignature = signature;
@@ -442,9 +549,11 @@ export class SidebarUI {
             list.append(
                 this.node(
                     'p',
-                    query
-                        ? 'No blocked titles match your search.'
-                        : 'No titles are currently blocked.',
+                    this.settings.mode === 'only'
+                        ? 'The selected AI types determine which games are shown.'
+                        : query
+                          ? 'No blocked titles match your search.'
+                          : 'No titles are currently blocked.',
                 ),
             );
         for (const app of matches.slice(0, 40)) {
@@ -552,8 +661,11 @@ export class SidebarUI {
         this.stopped = true;
         clearTimeout(this.timer);
         this.observer.disconnect();
+        this.doc.removeEventListener('input', this.onNativeTagInput);
         for (const panel of this.panels.values()) panel.remove();
         this.panels.clear();
+        for (const row of this.categoryChipRows.values()) row.remove();
+        this.categoryChipRows.clear();
         this.searchSummary?.remove();
         this.style.remove();
     }

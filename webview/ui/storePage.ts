@@ -13,7 +13,7 @@ export class StorePageDisclosure {
     private timer?: ReturnType<typeof setTimeout>;
     private stopped = false;
     private lookup?: { id: number; value: boolean | null; notes: string };
-    private pending?: number;
+    private pending?: { id: number };
     private style: HTMLStyleElement;
     private settings: Pick<Settings, 'showAITags' | 'showStoreDisclosure'> = {};
     constructor(
@@ -76,13 +76,19 @@ export class StorePageDisclosure {
         if (value !== true) {
             this.remove();
         } else this.render(host, notes);
-        if (local === null && this.lookup?.id !== id && this.pending !== id) {
-            this.pending = id;
+        if (local === null && this.lookup?.id !== id && this.pending?.id !== id) {
+            const pending = { id };
+            this.pending = pending;
             void this.provider
                 .hasAIDisclosure(id)
                 .catch(() => null)
                 .then((result) => {
-                    if (this.stopped) return;
+                    if (
+                        this.stopped ||
+                        this.pending !== pending ||
+                        appIdFromURL(this.doc.location.href) !== id
+                    )
+                        return;
                     this.lookup = {
                         id,
                         value: result,
@@ -91,7 +97,7 @@ export class StorePageDisclosure {
                     this.update();
                 })
                 .finally(() => {
-                    if (this.pending === id) this.pending = undefined;
+                    if (this.pending === pending) this.pending = undefined;
                 });
         }
     }

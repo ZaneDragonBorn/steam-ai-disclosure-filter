@@ -52,11 +52,7 @@ export function parseDisclosure(doc: Document, appId: number): boolean | null {
         doc.querySelector('#agecheck_form')
     )
         return null;
-    const sections = [...doc.querySelectorAll('[id="game_area_content_descriptors"]')];
-    for (const section of sections) {
-        const heading = section.querySelector(':scope > h2')?.textContent?.trim();
-        if (heading === 'AI Generated Content Disclosure') return true;
-    }
+    if (officialDisclosureSection(doc)) return true;
     // A localized/incomplete page must not produce a negative finding.
     const aboutHeading = doc.querySelector('#game_area_description h2')?.textContent?.trim();
     return aboutHeading === 'About This Game' || aboutHeading === 'About This Software'

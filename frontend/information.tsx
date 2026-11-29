@@ -15,7 +15,10 @@ export function Information() {
             <DialogBodyText style={heading}>Features &amp; help</DialogBodyText>
             <DialogBodyText style={text}>
                 Use the generative AI filter option in Steam search or filtering menus, including
-                category pages, wishlists, and Steam search. Set default filtering in plugin
+                category pages, wishlists, and Steam search. In the Library, use Advanced Filters or
+                save an AI preset in a dynamic collection. Choose Show AI types to find particular
+                types, or click a Library AI tag to search for its type. Choose a Tag, Banner or
+                Game Details disclosure on Library game pages. Set default filtering in plugin
                 settings and create custom filters. Easily identify AI disclosures across Steam
                 using AI classifications and disclosure text.
             </DialogBodyText>

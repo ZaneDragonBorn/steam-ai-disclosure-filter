@@ -28,8 +28,13 @@ export function SettingsContent() {
     const [allowed, setAllowed] = usePluginConfig<number[]>('allowedApps');
     const [discoveryMode, setDiscoveryMode] = usePluginConfig<string>('discoveryMode');
     const [wishlistMode, setWishlistMode] = usePluginConfig<string>('wishlistMode');
+    const [libraryMode, setLibraryMode] = usePluginConfig<string>('libraryMode');
+    const [libraryPageDisplay, setLibraryPageDisplay] =
+        usePluginConfig<string>('libraryPageDisplay');
+    const [libraryFlyoutTags, setLibraryFlyoutTags] = usePluginConfig<boolean>('libraryFlyoutTags');
     const [preserveWishlist, setPreserveWishlist] = usePluginConfig<boolean>('preserveWishlist');
     const [preserveOwned, setPreserveOwned] = usePluginConfig<boolean>('preserveOwned');
+    const [autoFillSearch, setAutoFillSearch] = usePluginConfig<boolean>('autoFillSearch');
     const [showAITags, setShowAITags] = usePluginConfig<boolean>('showAITags');
     const [showStoreDisclosure, setShowStoreDisclosure] =
         usePluginConfig<boolean>('showStoreDisclosure');
@@ -46,6 +51,9 @@ export function SettingsContent() {
         mode,
         discoveryMode,
         wishlistMode,
+        libraryMode,
+        libraryPageDisplay,
+        libraryFlyoutTags,
         preserveWishlist,
         preserveOwned,
         showAITags,
@@ -97,6 +105,11 @@ export function SettingsContent() {
             !normalized.some((f) => wishlistMode === `custom:${f.id}`)
         )
             await setWishlistMode('off');
+        if (
+            libraryMode?.startsWith('custom:') &&
+            !normalized.some((f) => libraryMode === `custom:${f.id}`)
+        )
+            await setLibraryMode('off');
     };
     const add = async () => {
         const id = parseExceptionAppId(appId);
@@ -140,7 +153,8 @@ export function SettingsContent() {
                 </Field>
                 {(settings.mode === 'custom' ||
                     settings.discoveryMode === 'custom' ||
-                    settings.wishlistMode === 'custom') && (
+                    settings.wishlistMode === 'custom' ||
+                    settings.libraryMode === 'custom') && (
                     <Field
                         label="Custom disclosure phrases"
                         description="Shared with Custom mode in every storefront sidebar. Separate phrases with semicolons; matching ignores capitalization."
@@ -169,7 +183,53 @@ export function SettingsContent() {
                         </div>
                     </Field>
                 )}
+                <DialogCheckbox
+                    label="Auto-fill filtered search results"
+                    description="Load more in All Products and Category Search when filtered results leave room on screen."
+                    controlled
+                    checked={autoFillSearch !== false}
+                    onChange={(value) => save(setAutoFillSearch(value))}
+                />
             </section>
+            <SettingsSection title="Library AI Filter">
+                <Field
+                    label="Default Library filter"
+                    childrenLayout="below"
+                    description="Filters Library views using the same rules and exemptions. Individual dynamic collections can save their own AI preset."
+                >
+                    <Dropdown
+                        rgOptions={presets.map((p) => ({ data: p.mode, label: p.label }))}
+                        selectedOption={settings.libraryMode ?? 'off'}
+                        onChange={(o) => save(setLibraryMode(o.data))}
+                    />
+                </Field>
+                <Field
+                    label="Game-page disclosure"
+                    childrenLayout="below"
+                    description="Choose where the disclosure appears on a game's Library page."
+                >
+                    <Dropdown
+                        selectedOption={settings.libraryPageDisplay ?? 'banner'}
+                        rgOptions={[
+                            { data: 'tag', label: 'Tag — beside collection buttons' },
+                            { data: 'banner', label: 'Banner — below the game links' },
+                            {
+                                data: 'details',
+                                label: 'Game Details — inside the information panel',
+                            },
+                            { data: 'off', label: 'Off' },
+                        ]}
+                        onChange={(o) => save(setLibraryPageDisplay(o.data))}
+                    />
+                </Field>
+                <DialogCheckbox
+                    label="AI labels in Library flyouts"
+                    controlled
+                    checked={settings.libraryFlyoutTags !== false}
+                    description="Show the usage classification in game hover details. Select it to read the disclosure."
+                    onChange={(checked) => save(setLibraryFlyoutTags(checked))}
+                />
+            </SettingsSection>
             <SettingsSection title="AI disclosure features">
                 <DialogBodyText style={{ fontSize: 13, lineHeight: 1.5 }}>
                     Choose which additions appear in Steam. Filtering stays active.

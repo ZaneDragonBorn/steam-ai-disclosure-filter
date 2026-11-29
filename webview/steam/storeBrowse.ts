@@ -4,26 +4,36 @@ function object(value: unknown): Record<string, unknown> | null {
         ? (value as Record<string, unknown>)
         : null;
 }
-function matchingItem(payload: unknown, id: number) {
+function storeItems(payload: unknown) {
     const items = object(object(payload)?.response)?.store_items;
-    return Array.isArray(items)
-        ? items
-              .map(object)
-              .find(
-                  (i) =>
-                      i?.appid === id &&
-                      i.id === id &&
-                      i.item_type === 0 &&
-                      i.success === 1 &&
-                      i.visible === true,
-              )
-        : undefined;
+    const indexed = new Map<number, Record<string, unknown>>();
+    if (!Array.isArray(items)) return indexed;
+    for (const candidate of items) {
+        const item = object(candidate);
+        const id = item?.appid;
+        if (
+            typeof id === 'number' &&
+            validAppId(id) &&
+            !indexed.has(id) &&
+            item?.id === id &&
+            item.item_type === 0 &&
+            item.success === 1 &&
+            item.visible === true
+        )
+            indexed.set(id, item);
+    }
+    return indexed;
 }
-export function parseStoreBrowse(payload: unknown, id: number): boolean | null {
-    const details = object(matchingItem(payload, id)?.extra_details);
+function readDisclosure(item?: Record<string, unknown>): string | null | undefined {
+    const details = object(item?.extra_details);
     if (!details) return null;
     const notes = details.content_survey_ai_notes;
-    return notes === undefined ? false : typeof notes === 'string' ? notes.trim().length > 0 : null;
+    if (notes === undefined) return undefined;
+    return typeof notes === 'string' ? notes.trim() : null;
+}
+export function parseStoreBrowse(payload: unknown, id: number): boolean | null {
+    const notes = readDisclosure(storeItems(payload).get(id));
+    return notes === null ? null : Boolean(notes);
 }
 export class SteamDisclosureProvider implements AIContentProvider {
     private notes = new Map<number, string>();
@@ -36,11 +46,11 @@ export class SteamDisclosureProvider implements AIContentProvider {
     private fallbackActive = 0;
     private fallbackWaiters: (() => void)[] = [];
     constructor(
-        private readonly fallback = new SteamHTMLProvider(),
+        private readonly fallback: SteamHTMLProvider | null = new SteamHTMLProvider(),
         private readonly fetcher: typeof fetch = fetch.bind(globalThis),
     ) {}
     getNotes(id: number) {
-        return this.notes.get(id) ?? this.fallback.getNotes(id);
+        return this.notes.get(id) ?? this.fallback?.getNotes(id);
     }
     getMetadata(id: number) {
         return this.metadata.get(id);
@@ -48,20 +58,20 @@ export class SteamDisclosureProvider implements AIContentProvider {
     cancel(): void {
         this.stopped = true;
         for (const controller of this.active) controller.abort();
-        this.fallback.cancel();
+        this.fallback?.cancel();
         for (const resolve of this.fallbackWaiters.splice(0)) resolve();
     }
     async hasAIDisclosure(id: number): Promise<boolean | null> {
         return (await this.hasAIDisclosures([id])).get(id) ?? null;
     }
     private async html(id: number): Promise<boolean | null> {
-        if (this.stopped) return null;
+        if (this.stopped || !this.fallback) return null;
         if (this.fallbackActive >= 4)
             await new Promise<void>((resolve) => this.fallbackWaiters.push(resolve));
         else this.fallbackActive++;
         if (this.stopped) return null;
         try {
-            return await this.fallback.hasAIDisclosure(id);
+            return Date.now() < this.cooldownUntil ? null : await this.fallback.hasAIDisclosure(id);
         } finally {
             const next = this.fallbackWaiters.shift();
             if (next) next();
@@ -99,20 +109,15 @@ export class SteamDisclosureProvider implements AIContentProvider {
                 ) {
                     const payload: unknown = await response.json();
                     if (this.stopped) return results;
+                    const items = storeItems(payload);
                     for (const id of ids) {
-                        const result = parseStoreBrowse(payload, id);
-                        results.set(id, result);
-                        if (result === false) {
-                            this.notes.delete(id);
-                            this.metadata.delete(id);
-                        }
-                        const item = matchingItem(payload, id);
-                        if (result === true) {
-                            const notes = object(item?.extra_details)?.content_survey_ai_notes;
-                            this.notes.set(
-                                id,
-                                typeof notes === 'string' ? notes.slice(0, 10000) : '',
-                            );
+                        const item = items.get(id);
+                        const notes = readDisclosure(item);
+                        results.set(id, notes === null ? null : Boolean(notes));
+                        this.notes.delete(id);
+                        this.metadata.delete(id);
+                        if (notes) {
+                            this.notes.set(id, notes.slice(0, 10000));
                             const summary = object(object(item?.reviews)?.summary_filtered);
                             this.metadata.set(id, {
                                 title: typeof item?.name === 'string' ? item.name : undefined,

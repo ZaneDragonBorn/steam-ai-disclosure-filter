@@ -1,6 +1,6 @@
 {
   "name": "millennium-ai-disclosure-filter",
-  "version": "0.7.15",
+  "version": "0.10.1",
   "private": true,
   "author": "Zane Dragonborn",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "build": "starlight pack --release",
     "package": "node scripts/package.mjs",
     "prepare": "starlight lsp",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json",
     "format": "prettier --write frontend shared webview scripts *.json README.md .github",
     "format:check": "prettier --check frontend shared webview scripts *.json README.md .github"
   },

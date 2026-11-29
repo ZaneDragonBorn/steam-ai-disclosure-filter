@@ -68,6 +68,10 @@ export function filterHosts(doc: Document): HTMLElement[] {
         let host = input.parentElement;
         for (let depth = 0; host && depth < 5; depth++, host = host.parentElement) {
             if (host.querySelector(BROWSE_CARDS)) break;
+            if (host.querySelector(':scope > * > [data-aif-panel][data-surface="category"]')) {
+                hosts.add(host);
+                break;
+            }
             const native = categoryFilterGroup(host);
             if (!native || !host.parentElement) continue;
             const groups = native.group.parentElement;
@@ -102,7 +106,7 @@ export interface StoreCard {
     hover?: boolean;
     wishlist?: boolean;
 }
-export function cardAppId(element: HTMLElement): number | null {
+function cardAppId(element: HTMLElement): number | null {
     const links = element.matches('a[href]')
         ? [element as HTMLAnchorElement]
         : [...element.querySelectorAll<HTMLAnchorElement>('a[href]')];
@@ -111,7 +115,7 @@ export function cardAppId(element: HTMLElement): number | null {
     );
     return ids.size === 1 ? [...ids][0] : null;
 }
-export function listingRoot(host: HTMLElement): HTMLElement | null {
+function listingRoot(host: HTMLElement): HTMLElement | null {
     if (host.id === 'additional_search_options')
         return host.ownerDocument.querySelector('#search_resultsRows');
     // The sidebar's parent is the shared browser containing its associated cards.
@@ -169,7 +173,7 @@ function hasAppCapsule(anchor: HTMLAnchorElement, appId: number): boolean {
         }
     });
 }
-export function isOwned(element: HTMLElement): boolean {
+function isOwned(element: HTMLElement): boolean {
     // Official storefront bundle's ds_owned_flag, alongside legacy Steam flags.
     return (
         element.matches('.ds_owned,.ds_owned_flag,._1Ywwc4rP-p7ADlRoCRtVUb') ||
@@ -207,6 +211,22 @@ export function detectStoreCards(doc: Document): StoreCard[] {
         if (hasAppCapsule(anchor, appId)) candidates.add(anchor);
     }
     const cards: StoreCard[] = [];
+    const visibility = new Map<HTMLElement, boolean>();
+    const isVisible = (element: HTMLElement): boolean => {
+        const known = visibility.get(element);
+        if (known !== undefined) return known;
+        const locallyHidden =
+            element.hasAttribute('data-ai-disclosure-filter-hidden') ||
+            element.hasAttribute('data-aif-carousel-page-hidden') ||
+            element.hasAttribute(PRESENTATION_HIDDEN) ||
+            element.hasAttribute('data-aif-carousel-empty');
+        const visible =
+            !element.hidden &&
+            (locallyHidden || doc.defaultView?.getComputedStyle(element).display !== 'none') &&
+            (!element.parentElement || isVisible(element.parentElement));
+        visibility.set(element, visible);
+        return visible;
+    };
     for (const element of candidates) {
         if (element.querySelector('.StoreSaleWidgetOuterContainer,.LibraryAssetExpandedDisplay'))
             continue;
@@ -222,22 +242,7 @@ export function detectStoreCards(doc: Document): StoreCard[] {
             continue;
         const appId = cardAppId(element);
         if (appId === null) continue;
-        let active = true;
-        for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-            const locallyHidden =
-                node.hasAttribute('data-ai-disclosure-filter-hidden') ||
-                node.hasAttribute('data-aif-carousel-page-hidden') ||
-                node.hasAttribute(PRESENTATION_HIDDEN) ||
-                node.hasAttribute('data-aif-carousel-empty');
-            if (
-                node.hidden ||
-                (!locallyHidden && doc.defaultView?.getComputedStyle(node).display === 'none')
-            ) {
-                active = false;
-                break;
-            }
-        }
-        if (!active) continue;
+        if (!isVisible(element)) continue;
         cards.push({
             element,
             appId,

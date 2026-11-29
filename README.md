@@ -15,6 +15,7 @@ A Millennium plugin that lets you filter games with Steam AI disclosures and see
 ## Features
 
 - Filter games in search results, categories, sale pages and your Wishlist.
+- Filter your Library and save AI rules in Steam's dynamic collections.
 - See AI usage tags on game cards and hover popups, and read the full disclosure near the top of a game's page.
 - Set different defaults for store listings and discovery feeds. Choose whether wishlisted or owned games should stay visible.
 - Create custom filters for AI usage types or phrases you want to block, and drag filters into your preferred order.
@@ -60,8 +61,11 @@ Download the `.star` file rather than the source-code ZIP. Once the plugin is ap
 | **Light Usage**    | Allow limited assistance, such as localization or concept work; block other disclosed uses. |
 | **Custom**         | Block disclosures containing your chosen phrases.                                           |
 | **Hide Disclosed** | Block all games with an official AI disclosure.                                             |
+| **Show AI types**  | Show games that match any selected AI type.                                                 |
 
-Exempted games stay visible with any preset. If a newly saved custom filter is missing, click the refresh icon beside the slider.
+Exemptions override blocking presets. **Show AI types** requires a matching disclosure.
+Use **Auto-fill results** in All Products or Category Search to load more when filtered results leave room on screen.
+If a newly saved custom filter is missing, click the refresh icon beside the slider.
 
 _Search results:_
 
@@ -101,6 +105,20 @@ AI tags give you a quick idea of a game's disclosed usage. To read Steam's full 
 <a href="docs/images/game-disclosure.png">
     <img src="docs/images/game-disclosure.png" alt="Expanded Steam AI disclosure on a game page" width="360">
 </a>
+
+### 6. Filter your Library
+
+Open **Library Filters → Generative AI** to choose a preset. Use **Save as Dynamic Collection** to save it with Steam's other filters.
+
+Choose **Show AI types** and check one or more types to show matching disclosed games. Remove a type using its active-filter chip. Clicking a Library AI tag starts a search for that type. Unavailable disclosures do not count as matches; exceptions only bypass blocking filters.
+
+Custom opens a phrase box under Generative AI. Its phrases are shared with Custom mode elsewhere in the plugin. Use **Exceptions ›** to manage exceptions in the same menu, then click **Library Filters** to go back. **AI Usage** shelf sorting starts with no disclosure, then Unclear, Light, Audio, Content, Interactive, and Heavy. Unavailable disclosures appear last.
+
+Selected AI filters appear alongside Steam's other filter tags; remove the tag to clear the AI rule. Use **Exceptions** in the same filter panel to keep individual games visible.
+
+In plugin settings, expand **Library AI Filter** to set a default, enable flyout labels, or choose where disclosures appear on Library game pages: a tag by the collection buttons, a banner below the links, or inside Game Details.
+
+Click the Library disclosure banner to expand its preview and read the full text.
 
 ## Known Limitations
 

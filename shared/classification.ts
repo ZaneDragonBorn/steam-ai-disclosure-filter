@@ -15,6 +15,18 @@ export interface Classification {
     reason: string;
     categories: AICategory[];
 }
+export function normalizeAICategories(value: unknown): AICategory[] {
+    return Array.isArray(value)
+        ? AI_CATEGORIES.filter(({ key }) => value.includes(key)).map(({ key }) => key)
+        : [];
+}
+
+export function matchesAICategories(
+    selected: readonly AICategory[],
+    classification?: Classification,
+): boolean {
+    return !selected.length || selected.some((key) => classification?.categories.includes(key));
+}
 const assistance =
     'during the development process, we may use procedural- and ai-based tools to assist with content creation. in all such cases, the final product reflects the creativity and expression of our own development team.';
 function result(key: AICategory, reason: string, categories: AICategory[] = [key]): Classification {

@@ -1,5 +1,5 @@
 import { pluginConfig, subscribePluginConfig } from 'millennium';
-import { normalizeSettings } from '../shared/settings';
+import { normalizeSettings, type Settings } from '../shared/settings';
 import { DisclosureCache } from './cache/disclosures';
 import { FilterController } from './filtering/controller';
 import { SteamDisclosureProvider } from './steam/storeBrowse';
@@ -9,7 +9,7 @@ import { detectedApps } from '../shared/history';
 import { reconcilePolicy } from './config';
 import { appIdFromURL } from './steam/provider';
 import { StorePageDisclosure } from './ui/storePage';
-import { managePageLifecycle } from './lifecycle';
+import { managePageLifecycle, monitorStoreBackend } from './lifecycle';
 import { WishlistUI } from './ui/wishlist';
 
 export default async function main() {
@@ -18,17 +18,18 @@ export default async function main() {
         await new Promise<void>((resolve) =>
             document.addEventListener('DOMContentLoaded', () => resolve(), { once: true }),
         );
-    managePageLifecycle(window, startStoreView);
+    managePageLifecycle(window, () =>
+        monitorStoreBackend(() => backend.filterState(), startStoreView),
+    );
 }
 
-function startStoreView(): () => void {
-    let raw: Record<string, unknown> = {};
+function startStoreView(snapshot: Record<string, unknown>) {
+    let raw = { ...snapshot, mode: snapshot.defaultMode ?? 'off' } as Record<string, unknown>;
     let stopped = false;
     let revision = 0;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     let historySignature = '';
-    let historyPending = '[]';
-    let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+    let historyPending: import('../shared/history').ReviewedApp[] = [];
     const provider = new SteamDisclosureProvider();
     const cache = new DisclosureCache(
         provider,
@@ -36,8 +37,19 @@ function startStoreView(): () => void {
     );
     const storePage = new StorePageDisclosure(document, cache);
     let writes: Promise<void> = Promise.resolve();
-    const saveSettings = (patch: Partial<import('../shared/settings').Settings>) => {
+    const pendingSelections = new Map<keyof Settings, Partial<Settings>>();
+    const saveSettings = (patch: Partial<Settings>) => {
         revision++; // A pending local save supersedes an older lease response.
+        const selectionKey = (
+            [
+                'mode',
+                'wishlistMode',
+                'storeCategories',
+                'wishlistCategories',
+                'autoFillSearch',
+            ] as const
+        ).find((key) => key in patch);
+        if (selectionKey) pendingSelections.set(selectionKey, patch);
         const task = writes
             .catch(() => {})
             .then(async () => {
@@ -48,10 +60,17 @@ function startStoreView(): () => void {
                     raw[key] = validated[key];
                 }
                 revision++;
-                update();
+                if (!selectionKey) update();
             });
-        writes = task;
-        return task;
+        const settled = task.finally(() => {
+            if (selectionKey && pendingSelections.get(selectionKey) === patch) {
+                pendingSelections.delete(selectionKey);
+                update();
+            }
+        });
+        writes = settled;
+        if (selectionKey) update();
+        return settled;
     };
     const wishlist = new WishlistUI(document, saveSettings);
     const sidebar = new SidebarUI(document, saveSettings, filterHosts, () => {
@@ -61,7 +80,7 @@ function startStoreView(): () => void {
         document,
         cache,
         (apps, hidden, checked, checking, unresolved, history) => {
-            sidebar.review(apps, hidden, checked, checking, unresolved);
+            sidebar.review(apps, hidden, checking, unresolved);
             if (raw.debug === true)
                 console.debug('[AI Filter] Listing status', {
                     hidden,
@@ -69,27 +88,29 @@ function startStoreView(): () => void {
                     checking,
                     unresolved,
                 });
-            const next = JSON.stringify(history.slice(0, 300));
-            if (next !== historySignature && history.length) {
-                historySignature = next;
-                historyPending = next;
+            if (history.length) {
+                historyPending = history.slice(0, 300);
                 if (!historyTimer)
                     historyTimer = setTimeout(() => {
                         historyTimer = undefined;
-                        void backend
-                            .recordDetected(JSON.parse(historyPending))
-                            .catch((error) =>
-                                console.warn('[AI Filter] Could not save review history', error),
-                            );
+                        const pending = historyPending;
+                        const next = JSON.stringify(pending);
+                        if (next === historySignature) return;
+                        historySignature = next;
+                        // Lua's table annotation covers both keyed tables and arrays.
+                        const payload = pending as unknown as Record<string, unknown>;
+                        void backend.recordDetected(payload).catch((error) => {
+                            if (historySignature === next) historySignature = '';
+                            console.warn('[AI Filter] Could not save review history', error);
+                        });
                     }, 750);
             }
         },
     );
     const update = () => {
         if (stopped) return;
-        const settings = normalizeSettings(raw);
+        const settings = normalizeSettings(Object.assign({}, raw, ...pendingSelections.values()));
         sidebar.update(settings);
-        sidebar.history(detectedApps(raw.detectedApps));
         wishlist.update(settings);
         controller.update(settings);
         storePage.update(settings);
@@ -99,8 +120,10 @@ function startStoreView(): () => void {
         try {
             const latest = await pluginConfig.getAll<Record<string, unknown>>();
             if (stopped) return;
+            const history = raw.detectedApps;
             raw = before === revision ? latest : { ...latest, ...raw };
             raw.mode = raw.mode ?? raw.defaultMode ?? 'off';
+            if (history !== raw.detectedApps) sidebar.history(detectedApps(raw.detectedApps));
             update();
         } catch (error) {
             console.warn('[AI Filter] Could not refresh filters', error);
@@ -125,63 +148,27 @@ function startStoreView(): () => void {
         wishlist.stop();
         storePage.stop();
         clearTimeout(historyTimer);
-        clearTimeout(leaseTimer);
         window.removeEventListener('popstate', update);
     };
     window.addEventListener('popstate', update);
-    // Webkit does not document a plugin-unload callback. An FFI lease fails open
-    // when the backend disappears; disable restores cards within ~7 seconds.
-    const checkLease = async () => {
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        const before = revision;
-        try {
-            const snapshot = await Promise.race([
-                backend.filterState(),
-                new Promise<never>((_, reject) => {
-                    timeout = setTimeout(() => reject(new Error('Backend unavailable')), 4000);
-                }),
-            ]);
-            if (
-                !stopped &&
-                before === revision &&
-                snapshot &&
-                typeof snapshot === 'object' &&
-                !Array.isArray(snapshot)
-            ) {
-                const next = reconcilePolicy(raw, snapshot);
-                if (next) {
-                    raw = next;
-                    revision++;
-                    update();
-                }
-            }
-            if (!stopped)
-                leaseTimer = setTimeout(() => {
-                    void checkLease();
-                }, 3000);
-        } catch {
-            stop();
-        } finally {
-            clearTimeout(timeout);
-        }
-    };
-    const initialize = async () => {
-        try {
-            const before = revision;
-            const initial = await pluginConfig.getAll<Record<string, unknown>>();
-            if (stopped) return;
-            raw = before === revision ? initial : { ...initial, ...raw };
-            raw.mode = raw.defaultMode ?? raw.mode ?? 'off';
+    update();
+    void pluginConfig
+        .getAll<Record<string, unknown>>()
+        .then((initial) => {
+            if (stopped || 'detectedApps' in raw) return;
+            raw.detectedApps = initial.detectedApps;
+            sidebar.history(detectedApps(initial.detectedApps));
+        })
+        .catch(() => {});
+    return {
+        revision: () => revision,
+        reconcile(latest: Record<string, unknown>) {
+            const next = reconcilePolicy(raw, latest);
+            if (!next) return;
+            raw = next;
+            revision++;
             update();
-            console.info(
-                '[AI Filter] Store preload ready; controls are in the storefront filter sidebar',
-            );
-            void checkLease();
-        } catch (error) {
-            console.warn('[AI Filter] Settings unavailable; leaving games visible', error);
-            stop();
-        }
+        },
+        stop,
     };
-    void initialize();
-    return stop;
 }

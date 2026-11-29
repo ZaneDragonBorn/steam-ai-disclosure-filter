@@ -1,11 +1,14 @@
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-// Preserve the user's auto-install configuration while producing a local package.
+// Package without using the development manifest's installation and restart options.
 const file = '.millennium.package.toml';
 const manifest = readFileSync('millennium.toml', 'utf8');
 writeFileSync(
     file,
-    manifest.replace(/^output_path\s*=.*$/m, 'output_path = "ai-disclosure-filter.star"'),
+    manifest
+        .replace(/^output_path\s*=.*$/m, 'output_path = "ai-disclosure-filter.star"')
+        .replace(/^auto_restart\s*=.*$/m, 'auto_restart = false')
+        .replace(/^reload_steamui_when\s*=.*$/m, 'reload_steamui_when = "never"'),
     { flag: 'wx' },
 );
 try {
