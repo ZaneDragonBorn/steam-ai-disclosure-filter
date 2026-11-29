@@ -186,7 +186,6 @@ local function on_load()
     if millennium.config.get("showStoreDisclosure") == nil then millennium.config.set("showStoreDisclosure", true) end
     -- Retired temporary-reveal state must never suppress Hide Disclosed.
     millennium.config.delete("revealUntil")
-    millennium.config.delete("dev.wyatt.ai-disclosure-filter")
     millennium.config.delete("_listingDiagnostic")
     logger:info("AI Disclosure Filter loaded")
     millennium.ready()
