@@ -32,7 +32,10 @@ export const library = {
     Flyout: ({ appId }: { appId: number }) => (
         <LibraryLabel key="aif-library-flyout" appId={appId} placement="flyout" />
     ),
-    Banner: ({ appId }: { appId: number }) => <LibraryDisclosure key={appId} appId={appId} />,
+    // The neighboring Steam play bar already uses the raw App ID as its key.
+    Banner: ({ appId }: { appId: number }) => (
+        <LibraryDisclosure key={`aif-library-banner-${appId}`} appId={appId} />
+    ),
     GameDetails: ({ appId }: { appId: number }) => (
         <LibraryLabel key="aif-library-details" appId={appId} placement="details" />
     ),

@@ -1,7 +1,7 @@
 [plugin]
 id = "dev.zanedb.ai-disclosure-filter"
 name = "AI Disclosure Filter"
-version = "0.10.2"
+version = "0.10.3"
 author = "Zane Dragonborn"
 description = "Brings Generative AI Filters across Steam UI alongside configuration for personalization."
 
