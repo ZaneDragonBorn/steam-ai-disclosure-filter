@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { libraryModel, nativeSelectedChips, nativeChipClasses } from './runtime';
 import { AI_FILTER_GROUP, type NativeFilter } from './model';
 import { phraseSuggestions } from './phrases';
+import { normalizePhrases } from '../../shared/settings';
 
 export function LibraryCustomPhrases({
     filter,
@@ -14,7 +15,7 @@ export function LibraryCustomPhrases({
 }) {
     useSyncExternalStore(libraryModel.subscribe, libraryModel.snapshot);
     const [stored, setStored] = usePluginConfig<string[]>('phrases');
-    const persisted = stored ?? libraryModel.settings.phrases ?? [];
+    const persisted = normalizePhrases(stored ?? libraryModel.settings.phrases);
     const [selected, setSelected] = useState(persisted);
     const [draft, setDraft] = useState('');
     const [error, setError] = useState('');
@@ -171,7 +172,7 @@ export function LibraryCustomPhrases({
                     fontSize: 14,
                 }}
             >
-                {nativeSelectedChips && nativeChipClasses
+                {nativeSelectedChips
                     ? nativeSelectedChips(
                           {
                               GetAllSelectedOptions: () =>

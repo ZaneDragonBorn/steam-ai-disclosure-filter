@@ -35,6 +35,7 @@ export interface LibraryDisclosure {
 }
 const MAX_RESULTS = 20_000;
 const MAX_PENDING = 160;
+const LOOKUP_REFRESH_MS = 450;
 const MODE = '_aiDisclosureMode';
 const REVISION = '_aiDisclosureRevision';
 const CATEGORIES = '_aiOnlyCategories';
@@ -77,6 +78,7 @@ export class LibraryModel {
     sortSignal?: { get(): number; set(value: number): void };
     private version = 0;
     private timer?: ReturnType<typeof setTimeout>;
+    private lookupTimer?: ReturnType<typeof setTimeout>;
     private completed = new Set<number>();
     private policyChanged = false;
     private action: (callback: () => void) => void = (callback) => callback();
@@ -99,8 +101,7 @@ export class LibraryModel {
             if (width && Number.isFinite(width) && width >= 320) this.menuWidths.set(filter, width);
             this.expandedExceptions.add(filter);
         }
-        this.version++;
-        for (const listener of this.listeners) listener();
+        this.publish();
     }
     subscribe = (listener: () => void) => {
         this.listeners.add(listener);
@@ -154,7 +155,7 @@ export class LibraryModel {
             filter.m_filterSpec[MODE] = 'only';
             filter.m_filterSpec[CATEGORIES] = normalizeAICategories(categories);
         });
-        this.invalidate();
+        this.publish();
     }
     toggleCategory(filter: NativeFilter, category: string) {
         if (!AI_CATEGORIES.some((value) => value.key === category)) return;
@@ -243,7 +244,7 @@ export class LibraryModel {
         this.action(() => {
             filter.m_filterSpec[MODE] = mode;
         });
-        this.invalidate();
+        this.publish();
     }
     reset(filter: NativeFilter) {
         if (filter?.m_filterSpec)
@@ -251,7 +252,7 @@ export class LibraryModel {
                 filter.m_filterSpec[MODE] = 'off';
                 filter.m_filterSpec[CATEGORIES] = [];
             });
-        this.invalidate();
+        this.publish();
     }
     isEmpty(filter: NativeFilter) {
         if (!filter?.m_filterSpec) return true;
@@ -269,6 +270,10 @@ export class LibraryModel {
             mode === 'hide' ||
             !!this.settings.customFilters?.some((filter) => mode === `custom:${filter.id}`)
         );
+    }
+    isEmptyDraft(filter: NativeFilter) {
+        const mode = this.mode(filter);
+        return (mode === 'custom' || mode === 'only') && !this.usesAI(filter);
     }
     hasLookupChanges(filter: NativeFilter, completed: ReadonlySet<number>) {
         const apps = this.scopedApps.get(filter);
@@ -335,50 +340,72 @@ export class LibraryModel {
         return task;
     }
     matches(filter: NativeFilter, app: LibraryApp, scored = false): boolean {
-        if (this.isEmpty(filter)) return true;
+        if (this.stopped) return true;
+        const spec = filter?.m_filterSpec;
+        if (!spec) return true;
+        void spec[REVISION];
         const mode = this.mode(filter);
+        if (mode === 'off') return true;
+        const categories = mode === 'only' ? (spec[CATEGORIES] as AICategory[]) : undefined;
+        if (mode === 'only' ? !categories?.length : !this.usesAI(filter)) return true;
         if (!validAppId(app?.appid) || app.BIsModOrShortcut?.()) return mode !== 'only';
         let apps = this.scopedApps.get(filter);
-        if (!apps) this.scopedApps.set(filter, (apps = new Map()));
+        if (!apps) {
+            this.track(filter);
+            this.scopedApps.set(filter, (apps = new Map()));
+        }
         apps.set(app.appid, scored);
         if (apps.size > MAX_RESULTS) apps.delete(apps.keys().next().value!);
-        void this.request(app.appid);
         const entry = this.results.get(app.appid);
+        if (!entry || entry.expires <= this.now()) {
+            if (!this.pending.has(app.appid) && this.pending.size < MAX_PENDING)
+                void this.request(app.appid);
+            return mode !== 'only';
+        }
         if (mode === 'only') {
-            if (entry?.disclosed !== true || entry.expires <= this.now()) return false;
-            return matchesAICategories(this.categories(filter), entry.classification);
+            return (
+                entry.disclosed === true && matchesAICategories(categories!, entry.classification)
+            );
         }
         return !shouldHide(
             { ...this.settings, mode },
             app.appid,
-            entry && entry.expires > this.now() ? entry.disclosed : null,
-            entry?.notes ?? '',
-            entry?.classification,
+            entry.disclosed,
+            entry.notes,
+            entry.classification,
         );
     }
     private invalidate(appId?: number) {
         if (this.stopped) return;
-        if (appId === undefined) this.policyChanged = true;
-        else this.completed.add(appId);
-        if (this.timer) return;
-        this.timer = setTimeout(() => {
-            this.timer = undefined;
-            if (this.stopped) return;
-            const completed = this.policyChanged ? undefined : this.completed;
-            this.completed = new Set();
-            this.policyChanged = false;
-            this.action(() => {
-                if (this.sortSignal) this.sortSignal.set(this.sortSignal.get() + 1);
-                for (const filter of this.filters) {
-                    if (!completed || this.hasLookupChanges(filter, completed))
-                        filter.m_filterSpec[REVISION] =
-                            Number(filter.m_filterSpec[REVISION] ?? 0) + 1;
-                }
-                this.refreshCollections(completed);
-            });
-            this.version++;
-            for (const listener of this.listeners) listener();
-        }, 100);
+        if (appId === undefined) {
+            this.policyChanged = true;
+            this.timer ??= setTimeout(this.flush, 100);
+        } else {
+            this.completed.add(appId);
+            // Let network batches settle together before Steam rebuilds search and collections.
+            this.lookupTimer ??= setTimeout(this.flush, LOOKUP_REFRESH_MS);
+        }
+    }
+    private flush = () => {
+        clearTimeout(this.timer);
+        clearTimeout(this.lookupTimer);
+        this.timer = this.lookupTimer = undefined;
+        if (this.stopped) return;
+        const completed = this.policyChanged ? undefined : this.completed;
+        this.completed = new Set();
+        this.policyChanged = false;
+        this.action(() => {
+            if (this.sortSignal) this.sortSignal.set(this.sortSignal.get() + 1);
+            for (const filter of this.filters)
+                if (!completed || this.hasLookupChanges(filter, completed))
+                    filter.m_filterSpec[REVISION] = Number(filter.m_filterSpec[REVISION] ?? 0) + 1;
+            this.refreshCollections(completed);
+        });
+        this.publish();
+    };
+    private publish() {
+        this.version++;
+        for (const listener of this.listeners) listener();
     }
     private refreshCollections(completed?: ReadonlySet<number>) {
         try {
@@ -390,6 +417,7 @@ export class LibraryModel {
     stop() {
         this.stopped = true;
         clearTimeout(this.timer);
+        clearTimeout(this.lookupTimer);
         this.action(() => {
             if (this.sortSignal) this.sortSignal.set(this.sortSignal.get() + 1);
             for (const filter of this.filters)

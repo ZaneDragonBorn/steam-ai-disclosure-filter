@@ -22,7 +22,7 @@ interface LibraryCollection {
     UpdateAllApps(): void;
     ClearAppCounts(): void;
 }
-// These globals are assigned by Steam itself in steamui/sp.js. Feature-detect before using them.
+// Steam exposes these stores in both the legacy and chunked Library.
 declare global {
     interface Window {
         collectionStore?: {
@@ -54,32 +54,30 @@ const libraryPolicyKeys = [
 ] as const;
 const removePhrase = ffi<[string], string[]>('removeLibraryPhrase');
 let phraseEdits = Promise.resolve();
+function isLibrarySearchStore(value: unknown): value is LibrarySearchStore {
+    const store = value as Partial<LibrarySearchStore> | undefined;
+    return (
+        typeof store?.BIsSearchActive === 'function' &&
+        typeof store.StartSearchByType === 'function' &&
+        typeof store.SetSearchByTypePaneOpen === 'function'
+    );
+}
+
 export function filterByAICategory(category: AICategory): boolean {
     try {
-        const store: LibrarySearchStore | undefined = findModuleExport(
-            (value) =>
-                value &&
-                typeof value.BIsSearchActive === 'function' &&
-                typeof value.StartSearchByType === 'function' &&
-                typeof value.SetSearchByTypePaneOpen === 'function',
-        );
-        const AppFilter:
+        const globalStore = (window as Window & { uiStore?: unknown }).uiStore;
+        const store = isLibrarySearchStore(globalStore)
+            ? globalStore
+            : findModuleExport(isLibrarySearchStore);
+        const AppFilter = store?.currentAppFilter?.constructor as
             | { FromStorageFormat(stored: Record<string, unknown>): NativeFilter }
-            | undefined = findModuleExport(
-            (value) =>
-                typeof value === 'function' &&
-                typeof value.FromStorageFormat === 'function' &&
-                typeof value.prototype?.Matches === 'function',
-        );
-        return (
-            !!store &&
-            !!AppFilter &&
-            applyCategoryShortcut(
-                libraryModel,
-                store,
-                (stored) => AppFilter.FromStorageFormat(stored),
-                category,
-            )
+            | undefined;
+        if (!store || typeof AppFilter?.FromStorageFormat !== 'function') return false;
+        return applyCategoryShortcut(
+            libraryModel,
+            store,
+            (stored) => AppFilter.FromStorageFormat(stored),
+            category,
         );
     } catch (error) {
         console.warn('[AI Library] Category navigation unavailable', error);

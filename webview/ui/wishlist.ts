@@ -6,6 +6,7 @@ import {
     WebFilterMode,
 } from '../../shared/settings';
 import { wishlistOptions, wishlistActiveFilters, WISHLIST_FILTER_CHIP } from '../steam/wishlist';
+import { createCustomPhrases, renderCustomPhrases } from './customPhrases';
 import {
     categoryChips,
     createCategoryOptions,
@@ -22,6 +23,7 @@ export class WishlistUI {
     private style: HTMLStyleElement;
     private serial = 0;
     private stopped = false;
+    private timer?: ReturnType<typeof setTimeout>;
     constructor(
         private readonly doc: Document,
         private readonly save: (patch: Partial<Settings>) => Promise<void>,
@@ -32,6 +34,10 @@ export class WishlistUI {
 [data-aif-wishlist-options] .aif-category-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:2px 6px;margin-top:5px}
 [data-aif-wishlist-options] .aif-category-options label{display:flex;align-items:flex-start;gap:4px;line-height:1.35;cursor:pointer}
 [data-aif-wishlist-options] .aif-category-options input{margin:2px 0 0;accent-color:#1a9fff}
+[data-aif-wishlist-options] .aif-custom{margin-top:8px;font-size:12px}
+[data-aif-wishlist-options] .aif-custom textarea{display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:5px 7px;background:#2b3038;color:#eee;border:1px solid #666b74;border-radius:2px;font:inherit;resize:vertical}
+[data-aif-wishlist-options] .aif-custom button{padding:4px 8px;background:#525862;color:#eee;border:0;border-radius:2px;font:inherit;cursor:pointer}
+[data-aif-wishlist-options] .aif-custom button:hover{background:#666d78}
 `;
         doc.head.append(this.style);
         this.observer = new MutationObserver((records) => {
@@ -43,7 +49,11 @@ export class WishlistUI {
                 )
             )
                 return;
-            this.mount();
+            if (!this.timer)
+                this.timer = setTimeout(() => {
+                    this.timer = undefined;
+                    this.mount();
+                }, 100);
         });
         this.observer.observe(doc.documentElement, { childList: true, subtree: true });
     }
@@ -130,7 +140,8 @@ export class WishlistUI {
                     'checkbox',
                     (wishlistCategories) => this.commit({ wishlistCategories }),
                 );
-                section.append(heading, row, current, categories, error);
+                const custom = createCustomPhrases(this.doc, (phrases) => this.commit({ phrases }));
+                section.append(heading, row, current, categories, custom, error);
                 for (const name of ['click', 'input', 'change'])
                     section.addEventListener(name, (event) => event.stopPropagation());
                 const platform = form.querySelector('input[name=platform]')?.closest('section');
@@ -172,6 +183,7 @@ export class WishlistUI {
         slider.title = description;
         current.setAttribute('title', description);
         renderCategoryOptions(section, preset.mode === 'only', this.settings.wishlistCategories);
+        renderCustomPhrases(section, preset.mode === 'custom', this.settings.phrases);
         section.querySelector('.aif-wishlist-error')!.textContent = '';
     }
     private renderActiveFilter(): void {
@@ -211,6 +223,7 @@ export class WishlistUI {
     }
     stop(): void {
         this.stopped = true;
+        clearTimeout(this.timer);
         this.observer.disconnect();
         this.clearChips();
         this.style.remove();

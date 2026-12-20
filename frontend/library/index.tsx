@@ -9,6 +9,7 @@ export const library = {
     storedSpec: libraryModel.storedSpec.bind(libraryModel),
     matches: libraryModel.matches.bind(libraryModel),
     isEmpty: libraryModel.isEmpty.bind(libraryModel),
+    isEmptyDraft: libraryModel.isEmptyDraft.bind(libraryModel),
     reset: libraryModel.reset.bind(libraryModel),
     toggleCategory: libraryModel.toggleCategory.bind(libraryModel),
     removePhrase: removeLibraryPhrase,

@@ -40,7 +40,6 @@ export function SettingsContent() {
         usePluginConfig<boolean>('showStoreDisclosure');
     const [phrases, setPhrases] = usePluginConfig<string[]>('phrases');
     const [phraseDraft, setPhraseDraft] = useState('');
-    useEffect(() => setPhraseDraft((phrases ?? []).join('; ')), [JSON.stringify(phrases)]);
     const [history] = usePluginConfig<unknown>('detectedApps');
     const [filterOrder, setFilterOrder] = usePluginConfig<FilterMode[]>('filterOrder');
     const [customFilters, setCustomFilters] = usePluginConfig<unknown>('customFilters');
@@ -63,6 +62,8 @@ export function SettingsContent() {
         customFilters,
         filterOrder,
     });
+    const savedPhrases = (settings.phrases ?? []).join('; ');
+    useEffect(() => setPhraseDraft(savedPhrases), [savedPhrases]);
     const filters = settings.customFilters ?? [];
     const presets = availablePresets(settings);
     const knownApps = new Map(detectedApps(history).map((app) => [app.appId, app]));

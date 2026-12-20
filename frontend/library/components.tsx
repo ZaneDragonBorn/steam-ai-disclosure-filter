@@ -8,6 +8,7 @@ import {
 } from 'millennium';
 import { useEffect, useLayoutEffect, useRef, useId, useState, useSyncExternalStore } from 'react';
 import { LibraryCustomPhrases } from './custom';
+import { chunkedFilterClasses } from './controls';
 import { availablePresets } from '../../shared/settings';
 import { AI_CATEGORIES } from '../../shared/classification';
 import { categoryHelp } from '../ui';
@@ -37,11 +38,11 @@ function useLibrary(appId?: number) {
 export function LibraryFilters({
     filter,
     onChange,
-    classes,
+    classes = chunkedFilterClasses,
 }: {
     filter: NativeFilter;
     onChange?: () => void;
-    classes: Record<string, string>;
+    classes?: Record<string, string>;
 }) {
     const { settings } = useLibrary();
     const heading = useId();
@@ -105,7 +106,7 @@ export function LibraryFilters({
                 />
             </div>
             {libraryModel.mode(filter) === 'only' && (
-                <div className={classes.FilterBucketBoxes} style={{ marginTop: 6 }}>
+                <div className={classes.FilterBucketBoxes}>
                     {AI_CATEGORIES.map((category) => (
                         <div
                             key={category.key}

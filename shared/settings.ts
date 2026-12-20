@@ -34,7 +34,8 @@ export interface Settings {
     customFilters?: CustomFilter[];
     filterOrder?: FilterMode[];
 }
-function phrases(value: unknown): string[] {
+// Empty lists can round-trip through the Lua config bridge as an object.
+export function normalizePhrases(value: unknown): string[] {
     return Array.isArray(value)
         ? [
               ...new Set(
@@ -64,7 +65,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
                     typeof item.name === 'string'
                         ? item.name.trim().slice(0, 60) || 'Custom filter'
                         : 'Custom filter',
-                phrases: phrases(item.phrases),
+                phrases: normalizePhrases(item.phrases),
                 categories: normalizeAICategories(item.categories),
                 match: item.match === 'all' ? 'all' : 'any',
             });
@@ -117,7 +118,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
         showAITags: raw.showAITags !== false,
         showStoreDisclosure: raw.showStoreDisclosure !== false,
         debug: raw.debug === true,
-        phrases: phrases(raw.phrases),
+        phrases: normalizePhrases(raw.phrases),
         customFilters,
         filterOrder: Array.isArray(raw.filterOrder)
             ? [

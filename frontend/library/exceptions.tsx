@@ -1,5 +1,5 @@
 import { DialogBodyText, DialogButton, DialogHeader, usePluginConfig } from 'millennium';
-import { LibraryTextField, LibraryMenuStyles } from './controls';
+import { chunkedFilterClasses, LibraryTextField, LibraryMenuStyles } from './controls';
 import { categoryHelp } from '../ui';
 import {
     useLayoutEffect,
@@ -8,7 +8,7 @@ import {
     useSyncExternalStore,
     type HTMLAttributes,
 } from 'react';
-import { parseExceptionAppId } from '../../shared/settings';
+import { normalizeSettings, parseExceptionAppId } from '../../shared/settings';
 import { libraryAppName, libraryModel } from './runtime';
 import type { NativeFilter } from './model';
 
@@ -73,7 +73,10 @@ export function LibraryMenu({
                             <span aria-current="page">Generative AI</span>
                         </nav>
                     </DialogHeader>
-                    <LibraryExceptions filter={filter} classes={classes} />
+                    <LibraryExceptions
+                        filter={filter}
+                        classes={{ ...chunkedFilterClasses, ...classes }}
+                    />
                 </>
             ) : (
                 children
@@ -94,7 +97,9 @@ function LibraryExceptions({
     const [input, setInput] = useState('');
     const [error, setError] = useState('');
     const [pending, setPending] = useState(false);
-    const allowed = stored ?? libraryModel.settings.allowedApps ?? [];
+    const allowed =
+        normalizeSettings({ allowedApps: stored ?? libraryModel.settings.allowedApps })
+            .allowedApps ?? [];
     const blocked = libraryModel.blockedAppIds(filter);
     const save = async (id: number, exempt: boolean) => {
         if (pending) return;
